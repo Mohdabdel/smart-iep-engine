@@ -75,6 +75,8 @@ export const CRITICAL_GATES = [
   "انقطاع واضح في تقييم ← احتياج ← هدف",
 ] as const;
 export const GOAL_VERDICTS = ["سليم", "يحتاج تعديل", "تعذر الحكم"] as const;
+/** درجة التعديل — تُطلب في المراجعة التجريبية فقط؛ فارغة للسليم ولما تعذر الحكم عليه */
+export const GOAL_CHANGE_TIERS = ["جوهري", "صياغي", ""] as const;
 export const PLAAFP_JUDGMENTS = ["كافٍ للمراجعة", "يحتاج تحسيناً محدوداً", "يحتاج تحسيناً جوهرياً", "غير قابل للتحقق"] as const;
 export const TRANSITION_COVERAGE_STATUSES = ["مغطى", "مغطى جزئياً", "غير مغطى", "لا ينطبق", "غير قابل للتحقق"] as const;
 export const INVESTMENT_QUALITY = ["جيد", "مقبول", "محدود"] as const;
@@ -144,7 +146,7 @@ const verticalZ = z.object({
 });
 
 const goalReviewZ = z.object({
-  goals: z.array(z.object({ goal_number: str, domain: str, goal_text: str, verdict: z.enum(GOAL_VERDICTS), issue: str })),
+  goals: z.array(z.object({ goal_number: str, domain: str, goal_text: str, verdict: z.enum(GOAL_VERDICTS), issue: str, change_tier: z.enum(GOAL_CHANGE_TIERS).optional() })),
   recurring_patterns: z.array(str),
 });
 
@@ -286,6 +288,7 @@ export function keysForReviewType(t: ReviewType): ModelKey[] {
     case "quality":
       return [...ALWAYS, "criteria_results", "plaafp_review", "smart_review", "goal_review", "plaafp_assessment"];
     case "supervisory":
+    case "supervisory_tiered":
       return [...ALWAYS, ...SUPERVISORY];
     case "goals":
       return [...ALWAYS, "criteria_results", "smart_review", "needs_coverage", "revisions", "goal_review", "top_priorities"];
@@ -346,7 +349,16 @@ export function partsForReviewType(t: ReviewType): ModelKey[][] {
 export function buildScopedJsonSchema(t: ReviewType, only?: ModelKey[]): import("json-schema").JSONSchema7 {
   const keys = new Set(only ?? keysForReviewType(t));
   const shape = Object.fromEntries(Object.entries(modelOutputZ.shape).filter(([k]) => keys.has(k as ModelKey)));
-  return strictify(z.toJSONSchema(z.object(shape), { target: "draft-7" })) as import("json-schema").JSONSchema7;
+  const schema = strictify(z.toJSONSchema(z.object(shape), { target: "draft-7" })) as import("json-schema").JSONSchema7;
+  // حقل درجة التعديل لا يُطلب إلا في النسخة التجريبية؛ بقية الأنواع تبقى بمخططها الحالي دون تغيير
+  if (t !== "supervisory_tiered") {
+    const item = (schema.properties?.["goal_review"] as { properties?: Record<string, { items?: { properties?: Record<string, unknown>; required?: string[] } }> } | undefined)?.properties?.["goals"]?.items;
+    if (item?.properties) {
+      delete item.properties["change_tier"];
+      item.required = (item.required ?? []).filter((k) => k !== "change_tier");
+    }
+  }
+  return schema;
 }
 
 export function emptyModelOutput(): ModelOutput {

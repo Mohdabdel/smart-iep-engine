@@ -637,7 +637,25 @@ function ScopeConfigurator(props: {
 
       <div className="space-y-2 rounded-2xl border border-primary/30 bg-primary/5 p-5">
         <h3 className="font-semibold">1. نوع المراجعة</h3>
-        <div className="rounded-xl border border-primary bg-background p-3 text-sm font-semibold text-primary">المراجعة الإشرافية النوعية</div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(
+            [
+              { id: "supervisory", title: "المراجعة الإشرافية النوعية", note: "النسخة المعتمدة الحالية" },
+              { id: "supervisory_tiered", title: "نسخة تجريبية: تصنيف التعديل", note: "المنطق نفسه، مع تقسيم ما يحتاج تعديلاً إلى جوهري وصياغي" },
+            ] as const
+          ).map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              disabled={busy}
+              onClick={() => setConfig({ ...config, review_type: o.id })}
+              className={`rounded-xl border p-3 text-right text-sm disabled:opacity-50 ${config.review_type === o.id ? "border-primary bg-background font-semibold text-primary" : "border-border bg-background/60 hover:bg-accent"}`}
+            >
+              <div>{o.title}</div>
+              <div className="text-xs font-normal text-muted-foreground">{o.note}</div>
+            </button>
+          ))}
+        </div>
         <p className="text-xs text-muted-foreground">الأنواع الأخرى باقية في النظام لكنها مخفية عن المسار الأساسي لتقليل التشتت.</p>
       </div>
 

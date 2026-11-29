@@ -4,7 +4,7 @@ import { z } from "zod";
 const sourceState = z.enum(["attached", "external_verified", "unavailable"]);
 const inputSchema = z.object({
   config: z.object({
-    review_type: z.enum(["full", "quality", "supervisory", "goals", "plaafp", "post_correction", "compare_previous"]),
+    review_type: z.enum(["full", "quality", "supervisory", "supervisory_tiered", "goals", "plaafp", "post_correction", "compare_previous"]),
     sources: z.record(z.string(), sourceState),
     criteria: z.record(z.string(), z.object({ state: z.enum(["active", "frozen", "na"]), reason: z.string().optional() })),
     transition_applicability: z.record(z.string(), z.enum(["unset", "applies", "na"])).optional(),

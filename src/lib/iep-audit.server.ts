@@ -11,6 +11,7 @@ import {
   REVIEW_TYPES,
   SOURCE_STATE_LABELS,
   activeCriteria,
+  isSupervisoryReview,
   pillarsForReviewType,
   type ReviewConfig,
 } from "./criteria-registry";
@@ -172,15 +173,19 @@ export function buildUserPrompt(config: ReviewConfig, docs: SupportingDoc[], key
   const naConcepts = TRANSITION_CONCEPTS.filter((c) => appl[c] === "na");
   const appliesConcepts = TRANSITION_CONCEPTS.filter((c) => appl[c] === "applies");
   const transitionNote = `\nانطباق مفاهيم الانتقال: ${naConcepts.length ? `لا ينطبق: ${naConcepts.join("، ")}` : "لم يحدد المراجع مفاهيم غير منطبقة"}${appliesConcepts.length ? ` — ينطبق: ${appliesConcepts.join("، ")}` : ""}`;
+  const tieredNote =
+    config.review_type === "supervisory_tiered"
+      ? "\nهذه نسخة تجريبية من المراجعة الإشرافية النوعية: لكل هدف حكمه «يحتاج تعديل» أضف change_tier: «جوهري» إذا كان الهدف نفسه يحتاج مراجعة قبل الاعتماد (لا يقابله احتياج في مستوى الأداء، أو معياره غير واقعي دون خط أساس، أو يعيد مهارة متقنة دون مبرر، أو لا يتصل بدور أو وجهة، أو لا يناسب عمر المتعلم)؛ و«صياغي» إذا كان الهدف مناسباً في مضمونه ويحتاج استكمال صياغته فقط (معيار إتقان، وحدة قياس، تعريف إجرائي لعبارة عامة، ظرف أداء). عند التردد بين الدرجتين اختر «جوهري» واذكر السبب في issue. للسليم ولما تعذر الحكم عليه اترك change_tier فارغاً. لا تغيّر الحكم نفسه بسبب الدرجة."
+      : "";
   const supervisoryNote =
-    config.review_type === "supervisory"
+    isSupervisoryReview(config.review_type)
       ? "\nالمراجعة الإشرافية النوعية تنفذ إلزامياً أربع طبقات: مراجعة صياغة كل هدف، تغطية الاحتياج ← الهدف، الرؤية الكلية والترابط، ومراجعة الانتقال — حتى مع خروج معايير الجودة الرسمية من النطاق."
       : "";
   // ترتيب ثابت يخدم التخزين المؤقت لدى المزوّد: المستندات أولاً (متطابقة بين الأجزاء)،
   // ثم نطاق المراجعة (متطابق)، ثم ما يخص هذا الجزء في النهاية.
   return `${docsText}
 
-نوع المراجعة: ${reviewType}${extra}${supervisoryNote}${transitionNote}
+نوع المراجعة: ${reviewType}${extra}${supervisoryNote}${tieredNote}${transitionNote}
 
 مصادر المعلومات:
 ${sources}

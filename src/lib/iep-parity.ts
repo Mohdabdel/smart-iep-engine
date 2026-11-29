@@ -200,12 +200,18 @@ export function goalReviewCounts(report: IepAuditReport) {
   const needs = g.filter((x) => x.verdict === "يحتاج تعديل").length;
   const sound = g.filter((x) => x.verdict === "سليم").length;
   const unclear = g.filter((x) => x.verdict === "تعذر الحكم").length;
+  const tiered = report.review_config.review_type === "supervisory_tiered";
+  // التصنيف حتمي في الكود: هدف يحتاج تعديلاً بلا درجة يُعامل «جوهرياً» احتياطاً حتى لا يُخفَّف حكمه
+  const substantive = tiered ? g.filter((x) => x.verdict === "يحتاج تعديل" && x.change_tier !== "صياغي").length : 0;
+  const wording = tiered ? needs - substantive : 0;
   const statement = !g.length
     ? "لم تُستخرج أهداف قابلة للمراجعة من الوثيقة — تعذر الحكم على الصياغة."
     : needs === 0
       ? NO_GOAL_REVISIONS_TEXT
-      : `رُصدت ${needs} أهداف تحتاج تعديلًا في الصياغة.`;
-  return { reviewed: g.length, sound, needs, unclear, statement };
+      : tiered
+        ? `رُصدت ${needs} أهداف تحتاج تعديلًا: ${substantive} تعديل جوهري يُناقش قبل الاعتماد، و${wording} تحسين صياغي يُستكمل أثناء الاعتماد.`
+        : `رُصدت ${needs} أهداف تحتاج تعديلًا في الصياغة.`;
+  return { reviewed: g.length, sound, needs, unclear, statement, tiered, substantive, wording };
 }
 
 /** نسبة تغطية مفاهيم الانتقال — وصفية لا قرار اعتماد */

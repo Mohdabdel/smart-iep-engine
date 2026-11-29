@@ -143,6 +143,7 @@ export const REVIEW_TYPES = [
   { id: "full", label: "مراجعة كاملة" },
   { id: "quality", label: "معايير الجودة فقط" },
   { id: "supervisory", label: "المراجعة الإشرافية النوعية فقط" },
+  { id: "supervisory_tiered", label: "المراجعة الإشرافية النوعية — تجريبية: تصنيف التعديل (جوهري / صياغي)" },
   { id: "goals", label: "مراجعة الأهداف فقط" },
   { id: "plaafp", label: "مراجعة مستوى الأداء فقط" },
   { id: "post_correction", label: "مراجعة بعد التصحيح" },
@@ -179,11 +180,20 @@ export function defaultReviewConfig(): ReviewConfig {
   return { review_type: "full", sources, criteria, transition_applicability: {} };
 }
 
+/** الأنواع الإشرافية: النوعية الحالية ونسختها التجريبية بتصنيف التعديل — المنطق نفسه */
+export function isSupervisoryReview(t: string | undefined): boolean {
+  return t === "supervisory" || t === "supervisory_tiered";
+}
+/** النسخة التجريبية: تضيف لكل هدف يحتاج تعديلاً درجة التعديل (جوهري / صياغي) دون تغيير الحكم نفسه */
+export function isTieredReview(t: string | undefined): boolean {
+  return t === "supervisory_tiered";
+}
+
 /** المحاور التي يغطيها كل نوع مراجعة — يحدد ما يُطلب من المحرك فعلاً */
 export function pillarsForReviewType(t: ReviewType): string[] {
   if (t === "goals") return ["P2"];
   if (t === "plaafp") return ["P1"];
-  if (t === "supervisory") return [];
+  if (isSupervisoryReview(t)) return [];
   return ["P1", "P2", "P3", "P4"];
 }
 

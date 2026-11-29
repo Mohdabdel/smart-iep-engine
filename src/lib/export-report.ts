@@ -5,6 +5,7 @@ import {
   REVIEW_TYPES,
   SOURCE_STATE_LABELS,
   criterionById,
+  isSupervisoryReview,
   pillarsForReviewType,
   sourceState,
 } from "./criteria-registry";
@@ -68,7 +69,7 @@ const SUPERVISORY_COMPACT_SECTION_OPTIONS: readonly { id: ReportSectionId; label
 ]
 
 export function reportSectionOptionsFor(reviewType?: string) {
-  return reviewType === "supervisory" ? SUPERVISORY_COMPACT_SECTION_OPTIONS : REPORT_SECTION_OPTIONS;
+  return isSupervisoryReview(reviewType) ? SUPERVISORY_COMPACT_SECTION_OPTIONS : REPORT_SECTION_OPTIONS;
 }
 
 export type ReportBlock = {
@@ -166,7 +167,7 @@ function buildSupervisoryCompactBlocks(report: IepAuditReport, sections: ReportS
     title: "مراجعة الأهداف والتعديلات",
     lines: [
       "ملخص المراجعة:",
-      `تمت مراجعة ${gc.reviewed} هدفاً: ${gc.sound} سليمة، ${gc.needs} تحتاج تعديلاً، ${gc.unclear} تعذر الحكم عليها.`,
+      `تمت مراجعة ${gc.reviewed} هدفاً: ${gc.sound} سليمة، ${gc.needs} تحتاج تعديلاً${gc.tiered ? ` (${gc.substantive} جوهري، ${gc.wording} صياغي)` : ""}، ${gc.unclear} تعذر الحكم عليها.`,
       needSummary,
       report.goal_review.recurring_patterns.length ? `أهم أنماط التحسين المتكررة: ${report.goal_review.recurring_patterns.join("؛ ")}` : "",
       gc.unclear ? `تنبيه: تعذر الحكم على ${gc.unclear} هدف/أهداف؛ لا تُعامل كأهداف سليمة أو غير مستوفاة.` : "",
@@ -212,7 +213,7 @@ function buildSupervisoryCompactBlocks(report: IepAuditReport, sections: ReportS
     lines: [
       decisionNotIssued(report) ? "لم يصدر القرار — المرحلة الأخيرة من المراجعة لم تكتمل." : `قرار المراجعة: ${report.review_decision}`,
       `مستوى الأداء الحالي: ${pa.judgment} — الترابط الوظيفي: ${wp.judgment}.`,
-      gc.reviewed ? `الأهداف: ${gc.reviewed} مراجعة؛ ${gc.sound} سليمة، ${gc.needs} تحتاج تعديلاً، ${gc.unclear} تعذر الحكم عليها.` : "",
+      gc.reviewed ? `الأهداف: ${gc.reviewed} مراجعة؛ ${gc.sound} سليمة، ${gc.needs} تحتاج تعديلاً${gc.tiered ? ` (${gc.substantive} جوهري، ${gc.wording} صياغي)` : ""}، ${gc.unclear} تعذر الحكم عليها.` : "",
       report.transition_coverage.length ? `الانتقال: مغطى كلياً ${ts.covered}، جزئياً ${ts.partial}، غير مغطى ${ts.uncovered}. ${ts.label}` : "",
       report.critical_gates.length ? `البوابات الحرجة: ${report.critical_gates.length}. ${report.critical_gates.map((g) => g.description).join("؛ ")}` : "",
       report.top_priorities.length ? "أهم الأولويات:" : "",
@@ -233,7 +234,7 @@ function buildSupervisoryCompactBlocks(report: IepAuditReport, sections: ReportS
 }
 
 export function buildReportBlocks(report: IepAuditReport, sections: ReportSections = DEFAULT_REPORT_SECTIONS): ReportBlock[] {
-  if (report.review_config.review_type === "supervisory") return buildSupervisoryCompactBlocks(report, sections);
+  if (isSupervisoryReview(report.review_config.review_type)) return buildSupervisoryCompactBlocks(report, sections);
   const cfg = report.review_config;
   const s = report.student_info;
   const pillars = new Set(pillarsForReviewType(cfg.review_type));
@@ -288,7 +289,7 @@ export function buildReportBlocks(report: IepAuditReport, sections: ReportSectio
   });
   const brief: string[] = [];
   if (ran.has("goal_review"))
-    brief.push(`تمت مراجعة ${gc.reviewed} هدفاً: ${gc.sound} سليمة، ${gc.needs} تحتاج تعديلاً، ${gc.unclear} تعذر الحكم عليها.`, gc.statement);
+    brief.push(`تمت مراجعة ${gc.reviewed} هدفاً: ${gc.sound} سليمة، ${gc.needs} تحتاج تعديلاً${gc.tiered ? ` (${gc.substantive} جوهري، ${gc.wording} صياغي)` : ""}، ${gc.unclear} تعذر الحكم عليها.`, gc.statement);
   if (ran.has("plaafp_assessment")) brief.push(`حكم مستوى الأداء الحالي: ${pa.judgment}.`);
   if (ran.has("whole_plan")) brief.push(`المسارات الوظيفية المكتشفة: ${report.whole_plan.functional_clusters.length} — الحكم النوعي للترابط: ${report.whole_plan.judgment}.`);
   if (ran.has("functional_contexts")) brief.push(`المواقف المستثمرة فعلياً: ${fc.invested.length} — الفرص الوظيفية المحتملة: ${fc.potential.length}.`);
@@ -513,8 +514,16 @@ export function buildReportBlocks(report: IepAuditReport, sections: ReportSectio
       ],
       table: gc.needs + gc.unclear
         ? {
-            head: ["رقم الهدف", "المجال", "الهدف", "الحكم", "الملاحظة"],
-            rows: report.goal_review.goals.filter((g) => g.verdict !== "سليم").map((g) => [v(g.goal_number), v(g.domain), g.goal_text, g.verdict, v(g.issue)]),
+            head: gc.tiered ? ["رقم الهدف", "المجال", "الهدف", "الحكم", "درجة التعديل", "الملاحظة"] : ["رقم الهدف", "المجال", "الهدف", "الحكم", "الملاحظة"],
+            rows: report.goal_review.goals
+              .filter((g) => g.verdict !== "سليم")
+              // في النسخة التجريبية تُعرض الأهداف الجوهرية أولاً
+              .sort((x, y) => (gc.tiered ? Number(x.change_tier === "صياغي") - Number(y.change_tier === "صياغي") : 0))
+              .map((g) =>
+                gc.tiered
+                  ? [v(g.goal_number), v(g.domain), g.goal_text, g.verdict, g.verdict === "يحتاج تعديل" ? (g.change_tier === "صياغي" ? "تحسين صياغي" : "تعديل جوهري") : "—", v(g.issue)]
+                  : [v(g.goal_number), v(g.domain), g.goal_text, g.verdict, v(g.issue)],
+              ),
           }
         : undefined,
     });
