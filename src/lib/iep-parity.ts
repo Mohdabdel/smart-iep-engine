@@ -118,6 +118,31 @@ export function applyReviewerParity(report: IepAuditReport, config: ReviewConfig
     if (hit) hit.verdict = "يحتاج تعديل";
     else if (r.original_goal.trim()) goals.push({ goal_number: r.goal_number, domain: r.domain, goal_text: r.original_goal, verdict: "يحتاج تعديل", issue: r.defect_type });
   }
+  // 6ب-2) النسخة التجريبية: نوع النتيجة حتمي في الكود بعد التوليد
+  let tieredRevisions = revisions;
+  if (config.review_type === "supervisory_tiered") {
+    const has = (s: "previous_plan" | "formal_assessment" | "informal_assessment") => config.sources[s] === "attached" || config.sources[s] === "external_verified";
+    const needsPrev = ["P2-14", "P1-12", "P1-13"];
+    const needsAssess = ["P1-9", "P1-10", "P2-13"];
+    const violation = (t?: string) => t === "مخالفة قاعدة" || t === "مخالفة مبنية على مستند";
+    for (const g of goals) {
+      if (g.verdict === "تعذر الحكم") continue;
+      let t = g.finding_type ?? (g.verdict === "يحتاج تعديل" ? "مخالفة قاعدة" : "مطابق");
+      const codes = g.rule_codes ?? [];
+      // مخالفة المستند لا تقوم دون مستندها؛ التعارض مع مستوى الأداء في الخطة نفسها (P1-8) مستثنى
+      if (t === "مخالفة مبنية على مستند") {
+        const missing = codes.some((c) => (needsPrev.includes(c) && !has("previous_plan")) || (needsAssess.includes(c) && !has("formal_assessment") && !has("informal_assessment")));
+        if (missing && !codes.includes("P1-8")) t = "ملاحظة تقديرية";
+      }
+      // الاستيضاح سؤال واحد؛ بلا سؤال لا يُقبل استيضاحاً
+      if (t === "استيضاح" && !(g.clarifying_question ?? "").trim()) t = "مخالفة قاعدة";
+      g.finding_type = t;
+      g.verdict = violation(t) ? "يحتاج تعديل" : "سليم";
+    }
+    // التعديل المقترح (قبل/بعد) للمخالفات فقط؛ الاستيضاح والملاحظة لا يولدان تعديلاً
+    const violNums = new Set(goals.filter((g) => violation(g.finding_type)).map((g) => norm(g.goal_number)));
+    tieredRevisions = revisions.filter((r) => !r.goal_number.trim() || violNums.has(norm(r.goal_number)));
+  }
   const goal_review = { ...report.goal_review, goals };
 
   // 6ج) فشل فصل القوة/الاحتياج يقيّد أحكاماً محددة فقط ولا يُسكت بقية المراجعة
@@ -170,7 +195,7 @@ export function applyReviewerParity(report: IepAuditReport, config: ReviewConfig
     report: {
       ...report,
       criteria_results,
-      revisions,
+      revisions: tieredRevisions,
       needs_coverage,
       recommendations,
       critical_gates,
@@ -201,17 +226,19 @@ export function goalReviewCounts(report: IepAuditReport) {
   const sound = g.filter((x) => x.verdict === "سليم").length;
   const unclear = g.filter((x) => x.verdict === "تعذر الحكم").length;
   const tiered = report.review_config.review_type === "supervisory_tiered";
-  // التصنيف حتمي في الكود: هدف يحتاج تعديلاً بلا درجة يُعامل «جوهرياً» احتياطاً حتى لا يُخفَّف حكمه
-  const substantive = tiered ? g.filter((x) => x.verdict === "يحتاج تعديل" && x.change_tier !== "صياغي").length : 0;
-  const wording = tiered ? needs - substantive : 0;
+  const by = (t: string) => (tiered ? g.filter((x) => x.finding_type === t).length : 0);
+  const ruleViolations = by("مخالفة قاعدة");
+  const docViolations = by("مخالفة مبنية على مستند");
+  const clarifications = by("استيضاح");
+  const notes = by("ملاحظة تقديرية");
   const statement = !g.length
     ? "لم تُستخرج أهداف قابلة للمراجعة من الوثيقة — تعذر الحكم على الصياغة."
-    : needs === 0
-      ? NO_GOAL_REVISIONS_TEXT
-      : tiered
-        ? `رُصدت ${needs} أهداف تحتاج تعديلًا: ${substantive} تعديل جوهري يُناقش قبل الاعتماد، و${wording} تحسين صياغي يُستكمل أثناء الاعتماد.`
+    : tiered
+      ? `مخالفات قواعد الصياغة: ${ruleViolations}، ومخالفات مبنية على مستند: ${docViolations} — وهذه وحدها تتطلب تعديلاً. أهداف تحتاج استيضاحاً بسؤال واحد: ${clarifications}. ملاحظات تقديرية لحكم المشرف: ${notes}.`
+      : needs === 0
+        ? NO_GOAL_REVISIONS_TEXT
         : `رُصدت ${needs} أهداف تحتاج تعديلًا في الصياغة.`;
-  return { reviewed: g.length, sound, needs, unclear, statement, tiered, substantive, wording };
+  return { reviewed: g.length, sound, needs, unclear, statement, tiered, ruleViolations, docViolations, clarifications, notes };
 }
 
 /** نسبة تغطية مفاهيم الانتقال — وصفية لا قرار اعتماد */

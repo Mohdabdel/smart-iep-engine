@@ -16,63 +16,98 @@ import {
 import { applyReviewerParity, goalReviewCounts } from "@/lib/iep-parity";
 import { buildReportBlocks } from "@/lib/export-report";
 
-const cfg = (t: ReviewConfig["review_type"]) => ({ ...defaultReviewConfig(), review_type: t });
+type G = ModelOutput["goal_review"]["goals"][number];
+const cfg = (t: ReviewConfig["review_type"], extra: Partial<ReviewConfig["sources"]> = {}) => {
+  const c = { ...defaultReviewConfig(), review_type: t };
+  c.sources = { ...c.sources, ...extra };
+  return c;
+};
 const goalItems = (t: ReviewConfig["review_type"]) =>
   (
     buildScopedJsonSchema(t).properties!["goal_review"] as {
       properties: { goals: { items: { properties: Record<string, unknown>; required: string[] } } };
     }
   ).properties.goals.items;
-type G = ModelOutput["goal_review"]["goals"][number];
-const g = (n: string, verdict: G["verdict"], change_tier?: G["change_tier"]): G => ({
+const g = (n: string, verdict: G["verdict"], more: Partial<G> = {}): G => ({
   goal_number: n,
   domain: "التواصل الوظيفي",
   goal_text: `هدف ${n}`,
   verdict,
   issue: "",
-  ...(change_tier !== undefined ? { change_tier } : {}),
+  ...more,
 });
-const build = (goals: G[], t: ReviewConfig["review_type"]) =>
+const build = (goals: G[], c: ReviewConfig) =>
   applyReviewerParity(
-    toReport({ ...emptyModelOutput(), goal_review: { goals, recurring_patterns: [] } }, cfg(t)),
-    cfg(t),
+    toReport({ ...emptyModelOutput(), goal_review: { goals, recurring_patterns: [] } }, c),
+    c,
   ).report;
+const EXTRA = ["finding_type", "rule_codes", "clarifying_question"];
 
-describe("supervisory_tiered — experimental review type", () => {
+describe("supervisory_tiered — rule violations and clarifications", () => {
   it("keeps the existing supervisory logic: same keys and pillars", () => {
     expect(keysForReviewType("supervisory_tiered")).toEqual(keysForReviewType("supervisory"));
     expect(pillarsForReviewType("supervisory_tiered")).toEqual([]);
     expect(isSupervisoryReview("supervisory_tiered")).toBe(true);
   });
 
-  it("requests change_tier only in the tiered type; other schemas are unchanged", () => {
-    expect(goalItems("supervisory_tiered").required).toContain("change_tier");
-    for (const t of ["supervisory", "full", "goals", "quality"] as const) {
-      expect(goalItems(t).properties).not.toHaveProperty("change_tier");
-      expect(goalItems(t).required).not.toContain("change_tier");
-    }
+  it("requests the finding fields only in the experimental type", () => {
+    for (const k of EXTRA) expect(goalItems("supervisory_tiered").required).toContain(k);
+    for (const t of ["supervisory", "full", "goals", "quality"] as const)
+      for (const k of EXTRA) expect(goalItems(t).properties).not.toHaveProperty(k);
   });
 
-  it("counts substantive vs wording deterministically; missing tier counts as substantive", () => {
+  it("only violations need revision; clarification and notes stay sound", () => {
     const r = build(
       [
-        g("1", "سليم", ""),
-        g("2", "يحتاج تعديل", "صياغي"),
-        g("3", "يحتاج تعديل", "جوهري"),
-        g("4", "يحتاج تعديل"),
+        g("1", "يحتاج تعديل", { finding_type: "مخالفة قاعدة", rule_codes: ["P2-4"] }),
+        g("2", "يحتاج تعديل", {
+          finding_type: "استيضاح",
+          rule_codes: ["P2-11"],
+          clarifying_question: "90% من الأكواب أم من المحاولات؟",
+        }),
+        g("3", "سليم", { finding_type: "ملاحظة تقديرية", rule_codes: ["P2-10"] }),
+        g("4", "سليم", { finding_type: "مطابق" }),
+        g("5", "يحتاج تعديل"),
       ],
-      "supervisory_tiered",
+      cfg("supervisory_tiered"),
     );
     const c = goalReviewCounts(r);
-    expect([c.needs, c.substantive, c.wording]).toEqual([3, 2, 1]);
-    expect(c.statement).toContain("2 تعديل جوهري");
+    expect([c.ruleViolations, c.clarifications, c.notes, c.needs, c.sound]).toEqual([
+      2, 1, 1, 2, 3,
+    ]);
     const table = buildReportBlocks(r).find((b) => b.id === "goal_review")?.table;
-    if (table) expect(table.head).toContain("درجة التعديل");
+    if (table) expect(table.head).toContain("سؤال الاستيضاح / الملاحظة");
+  });
+
+  it("a clarification without a question becomes a rule violation", () => {
+    const r = build(
+      [g("1", "سليم", { finding_type: "استيضاح", clarifying_question: "" })],
+      cfg("supervisory_tiered"),
+    );
+    expect(r.goal_review.goals[0]!.finding_type).toBe("مخالفة قاعدة");
+  });
+
+  it("document-based violation needs its document; PLAAFP contradiction (P1-8) does not", () => {
+    const noDocs = build(
+      [
+        g("1", "يحتاج تعديل", { finding_type: "مخالفة مبنية على مستند", rule_codes: ["P1-10"] }),
+        g("2", "يحتاج تعديل", { finding_type: "مخالفة مبنية على مستند", rule_codes: ["P1-8"] }),
+      ],
+      cfg("supervisory_tiered"),
+    );
+    expect(noDocs.goal_review.goals.map((x) => x.finding_type)).toEqual([
+      "ملاحظة تقديرية",
+      "مخالفة مبنية على مستند",
+    ]);
+    const withAssessment = build(
+      [g("1", "يحتاج تعديل", { finding_type: "مخالفة مبنية على مستند", rule_codes: ["P1-10"] })],
+      cfg("supervisory_tiered", { formal_assessment: "attached" }),
+    );
+    expect(withAssessment.goal_review.goals[0]!.finding_type).toBe("مخالفة مبنية على مستند");
   });
 
   it("does not change counts or wording of the current supervisory review", () => {
-    const r = build([g("1", "يحتاج تعديل"), g("2", "سليم")], "supervisory");
-    const c = goalReviewCounts(r);
+    const c = goalReviewCounts(build([g("1", "يحتاج تعديل"), g("2", "سليم")], cfg("supervisory")));
     expect(c.tiered).toBe(false);
     expect(c.statement).toBe("رُصدت 1 أهداف تحتاج تعديلًا في الصياغة.");
   });

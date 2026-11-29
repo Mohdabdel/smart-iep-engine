@@ -143,7 +143,7 @@ export const REVIEW_TYPES = [
   { id: "full", label: "مراجعة كاملة" },
   { id: "quality", label: "معايير الجودة فقط" },
   { id: "supervisory", label: "المراجعة الإشرافية النوعية فقط" },
-  { id: "supervisory_tiered", label: "المراجعة الإشرافية النوعية — تجريبية: تصنيف التعديل (جوهري / صياغي)" },
+  { id: "supervisory_tiered", label: "المراجعة الإشرافية النوعية — تجريبية: مخالفات القواعد والاستيضاحات" },
   { id: "goals", label: "مراجعة الأهداف فقط" },
   { id: "plaafp", label: "مراجعة مستوى الأداء فقط" },
   { id: "post_correction", label: "مراجعة بعد التصحيح" },

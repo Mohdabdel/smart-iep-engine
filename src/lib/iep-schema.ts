@@ -75,8 +75,8 @@ export const CRITICAL_GATES = [
   "انقطاع واضح في تقييم ← احتياج ← هدف",
 ] as const;
 export const GOAL_VERDICTS = ["سليم", "يحتاج تعديل", "تعذر الحكم"] as const;
-/** درجة التعديل — تُطلب في المراجعة التجريبية فقط؛ فارغة للسليم ولما تعذر الحكم عليه */
-export const GOAL_CHANGE_TIERS = ["جوهري", "صياغي", ""] as const;
+/** نوع نتيجة الهدف في المراجعة التجريبية فقط (الأشد يُختار عند التعدد): مخالفة قاعدة > مخالفة مبنية على مستند > استيضاح > ملاحظة تقديرية > مطابق */
+export const GOAL_FINDING_TYPES = ["مخالفة قاعدة", "مخالفة مبنية على مستند", "استيضاح", "ملاحظة تقديرية", "مطابق"] as const;
 export const PLAAFP_JUDGMENTS = ["كافٍ للمراجعة", "يحتاج تحسيناً محدوداً", "يحتاج تحسيناً جوهرياً", "غير قابل للتحقق"] as const;
 export const TRANSITION_COVERAGE_STATUSES = ["مغطى", "مغطى جزئياً", "غير مغطى", "لا ينطبق", "غير قابل للتحقق"] as const;
 export const INVESTMENT_QUALITY = ["جيد", "مقبول", "محدود"] as const;
@@ -146,7 +146,7 @@ const verticalZ = z.object({
 });
 
 const goalReviewZ = z.object({
-  goals: z.array(z.object({ goal_number: str, domain: str, goal_text: str, verdict: z.enum(GOAL_VERDICTS), issue: str, change_tier: z.enum(GOAL_CHANGE_TIERS).optional() })),
+  goals: z.array(z.object({ goal_number: str, domain: str, goal_text: str, verdict: z.enum(GOAL_VERDICTS), issue: str, finding_type: z.enum(GOAL_FINDING_TYPES).optional(), rule_codes: z.array(str).optional(), clarifying_question: str.optional() })),
   recurring_patterns: z.array(str),
 });
 
@@ -354,8 +354,9 @@ export function buildScopedJsonSchema(t: ReviewType, only?: ModelKey[]): import(
   if (t !== "supervisory_tiered") {
     const item = (schema.properties?.["goal_review"] as { properties?: Record<string, { items?: { properties?: Record<string, unknown>; required?: string[] } }> } | undefined)?.properties?.["goals"]?.items;
     if (item?.properties) {
-      delete item.properties["change_tier"];
-      item.required = (item.required ?? []).filter((k) => k !== "change_tier");
+      const extra = ["finding_type", "rule_codes", "clarifying_question"];
+      for (const k of extra) delete item.properties[k];
+      item.required = (item.required ?? []).filter((k) => !extra.includes(k));
     }
   }
   return schema;
