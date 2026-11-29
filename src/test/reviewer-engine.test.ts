@@ -127,7 +127,8 @@ describe("supervisory review upgrade", () => {
     return c;
   };
   const goal = (n: string, verdict: "سليم" | "يحتاج تعديل" | "تعذر الحكم", text = "أن يرتب الطالب أدواته") => ({ goal_number: n, domain: "التواصل الوظيفي", goal_text: text, verdict, issue: "" });
-  const blocks = (r: ReturnType<typeof build>["report"]) => buildReportBlocks(r);
+  // المراجعة الإشرافية تُعرض بتخطيط مختصر؛ هذه الاختبارات تفحص محتوى الطبقات نفسها فتُقرأ بالتخطيط الكامل
+  const blocks = (r: ReturnType<typeof build>["report"]) => buildReportBlocks({ ...r, review_config: { ...r.review_config, review_type: "full" } });
   const block = (r: ReturnType<typeof build>["report"], id: string) => blocks(r).find((b) => b.id === id);
 
   it("supervisory type always requests the four mandatory layers", () => {
