@@ -59,11 +59,16 @@ jobs:
         run: node scripts/build-hostinger-bundle.mjs
       - name: Smoke-test extracted bundle on Node 22
         run: node scripts/test-hostinger-bundle.mjs dist-hostinger/iep-staging-bundle.zip
+      - name: Name the upload file by commit (the tested zip is copied unchanged)
+        run: |
+          short=$(echo "$GITHUB_SHA" | cut -c1-7)
+          mkdir -p dist-upload
+          cp dist-hostinger/iep-staging-bundle.zip "dist-upload/iep-staging-bundle-${short}.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: iep-staging-bundle-${{ github.sha }}
           path: |
-            dist-hostinger/iep-staging-bundle.zip
+            dist-upload/
             dist-hostinger/iep-staging-bundle/BUNDLE-MANIFEST.json
           retention-days: 14
           if-no-files-found: error
