@@ -98,6 +98,21 @@ export const REPORT_CHAPTERS: { title: string; ids: ReportSectionId[] }[] = [
 const titleOf = (id: ReportSectionId) => REPORT_SECTION_OPTIONS.find((o) => o.id === id)!.label;
 const v = (t: string | null | undefined, fallback = "—") => (t && t.trim() ? t : fallback);
 
+/** النسخة التجريبية: المخالفات تظهر في جدول التعديلات، والاستيضاحات والملاحظات تُسرد هنا دون تعديل مقترح */
+function tieredFindingLines(report: IepAuditReport): string[] {
+  const goals = report.goal_review.goals;
+  const qs = goals.filter((g) => g.finding_type === "استيضاح");
+  const ns = goals.filter((g) => (g.reviewer_note ?? "").trim() || (g.finding_type === "ملاحظة تقديرية" && g.issue.trim()));
+  return [
+    gc_statement(report),
+    qs.length ? "أسئلة استيضاح (يُجاب عنها دون تعديل الهدف):" : "",
+    ...qs.map((g) => `• ${g.goal_number}: ${g.clarifying_question ?? ""}`),
+    ns.length ? "ملاحظات تقديرية لحكم المشرف:" : "",
+    ...ns.map((g) => `• ${g.goal_number}: ${(g.reviewer_note ?? "").trim() || g.issue}`),
+  ];
+}
+const gc_statement = (report: IepAuditReport) => goalReviewCounts(report).statement;
+
 function buildSupervisoryCompactBlocks(report: IepAuditReport, sections: ReportSections): ReportBlock[] {
   const gc = goalReviewCounts(report);
   const ts = transitionStats(report);
@@ -173,6 +188,7 @@ function buildSupervisoryCompactBlocks(report: IepAuditReport, sections: ReportS
       needSummary,
       report.goal_review.recurring_patterns.length ? `أهم أنماط التحسين المتكررة: ${report.goal_review.recurring_patterns.join("؛ ")}` : "",
       gc.unclear ? `تنبيه: تعذر الحكم على ${gc.unclear} هدف/أهداف؛ لا تُعامل كأهداف سليمة أو غير مستوفاة.` : "",
+      ...(gc.tiered ? tieredFindingLines(report) : []),
       "يعرض الجدول أدناه جميع التعديلات المقبولة في المراجعة. تفاصيل أحكام جميع الأهداف وتحليل SMART محفوظة ⟦هـ1⟧ ⟦هـ2⟧.",
     ],
     table: revs.length
@@ -519,11 +535,11 @@ export function buildReportBlocks(report: IepAuditReport, sections: ReportSectio
             head: gc.tiered ? ["رقم الهدف", "المجال", "الهدف", "نوع النتيجة", "القاعدة", "سؤال الاستيضاح / الملاحظة"] : ["رقم الهدف", "المجال", "الهدف", "الحكم", "الملاحظة"],
             rows: report.goal_review.goals
               // في النسخة التجريبية تُعرض المخالفات والاستيضاحات والملاحظات؛ المطابق لا يُعرض
-              .filter((g) => (gc.tiered ? g.finding_type !== "مطابق" && (g.finding_type || g.verdict !== "سليم") : g.verdict !== "سليم"))
+              .filter((g) => (gc.tiered ? (g.finding_type !== "مطابق" && (g.finding_type || g.verdict !== "سليم")) || !!(g.reviewer_note ?? "").trim() : g.verdict !== "سليم"))
               .sort((x, y) => (gc.tiered ? TIER_ORDER.indexOf(x.finding_type ?? "") - TIER_ORDER.indexOf(y.finding_type ?? "") : 0))
               .map((g) =>
                 gc.tiered
-                  ? [v(g.goal_number), v(g.domain), g.goal_text, g.finding_type ?? g.verdict, v((g.rule_codes ?? []).join("، ")), v(g.finding_type === "استيضاح" ? (g.clarifying_question ?? "") : g.issue)]
+                  ? [v(g.goal_number), v(g.domain), g.goal_text, g.finding_type ?? g.verdict, v((g.rule_codes ?? []).join("، ")), v([g.finding_type === "استيضاح" ? (g.clarifying_question ?? "") : g.issue, (g.reviewer_note ?? "").trim() ? `ملاحظة للمشرف: ${g.reviewer_note}` : ""].filter(Boolean).join(" — "))]
                   : [v(g.goal_number), v(g.domain), g.goal_text, g.verdict, v(g.issue)],
               ),
           }

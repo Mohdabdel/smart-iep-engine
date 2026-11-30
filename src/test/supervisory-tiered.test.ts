@@ -111,4 +111,33 @@ describe("supervisory_tiered — rule violations and clarifications", () => {
     expect(c.tiered).toBe(false);
     expect(c.statement).toBe("رُصدت 1 أهداف تحتاج تعديلًا في الصياغة.");
   });
+
+  it("a timeframe-only violation (P2-5) becomes a clarification with a question", () => {
+    const r = build(
+      [
+        g("1", "يحتاج تعديل", { finding_type: "مخالفة قاعدة", rule_codes: ["P2-5"] }),
+        g("2", "يحتاج تعديل", { finding_type: "مخالفة قاعدة", rule_codes: ["P2-4", "P2-5"] }),
+      ],
+      cfg("supervisory_tiered"),
+    );
+    expect(r.goal_review.goals.map((x) => x.finding_type)).toEqual(["استيضاح", "مخالفة قاعدة"]);
+    expect(r.goal_review.goals[0]!.clarifying_question).not.toBe("");
+  });
+
+  it("reviewer notes are counted and shown even when the goal also has a violation", () => {
+    const r = build(
+      [
+        g("1", "يحتاج تعديل", {
+          finding_type: "مخالفة قاعدة",
+          rule_codes: ["P2-4"],
+          reviewer_note: "المجال غير مناسب",
+        }),
+        g("2", "سليم", { finding_type: "مطابق" }),
+      ],
+      cfg("supervisory_tiered"),
+    );
+    expect(goalReviewCounts(r).notes).toBe(1);
+    const b = buildReportBlocks(r).find((x) => x.id === "goal_review")!;
+    expect(b.lines.join(" ")).toContain("1: المجال غير مناسب");
+  });
 });

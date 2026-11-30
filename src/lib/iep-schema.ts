@@ -146,7 +146,7 @@ const verticalZ = z.object({
 });
 
 const goalReviewZ = z.object({
-  goals: z.array(z.object({ goal_number: str, domain: str, goal_text: str, verdict: z.enum(GOAL_VERDICTS), issue: str, finding_type: z.enum(GOAL_FINDING_TYPES).optional(), rule_codes: z.array(str).optional(), clarifying_question: str.optional() })),
+  goals: z.array(z.object({ goal_number: str, domain: str, goal_text: str, verdict: z.enum(GOAL_VERDICTS), issue: str, finding_type: z.enum(GOAL_FINDING_TYPES).optional(), rule_codes: z.array(str).optional(), clarifying_question: str.optional(), reviewer_note: str.optional() })),
   recurring_patterns: z.array(str),
 });
 
@@ -354,7 +354,7 @@ export function buildScopedJsonSchema(t: ReviewType, only?: ModelKey[]): import(
   if (t !== "supervisory_tiered") {
     const item = (schema.properties?.["goal_review"] as { properties?: Record<string, { items?: { properties?: Record<string, unknown>; required?: string[] } }> } | undefined)?.properties?.["goals"]?.items;
     if (item?.properties) {
-      const extra = ["finding_type", "rule_codes", "clarifying_question"];
+      const extra = ["finding_type", "rule_codes", "clarifying_question", "reviewer_note"];
       for (const k of extra) delete item.properties[k];
       item.required = (item.required ?? []).filter((k) => !extra.includes(k));
     }

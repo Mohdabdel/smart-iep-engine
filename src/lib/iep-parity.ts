@@ -134,6 +134,11 @@ export function applyReviewerParity(report: IepAuditReport, config: ReviewConfig
         const missing = codes.some((c) => (needsPrev.includes(c) && !has("previous_plan")) || (needsAssess.includes(c) && !has("formal_assessment") && !has("informal_assessment")));
         if (missing && !codes.includes("P1-8")) t = "ملاحظة تقديرية";
       }
+      // الإطار الزمني وحده: تفكك جداول المواعيد في النص المستخرج شائع، فيُعامل سؤالاً لا مخالفة
+      if (t === "مخالفة قاعدة" && codes.length > 0 && codes.every((c) => c === "P2-5")) {
+        t = "استيضاح";
+        if (!(g.clarifying_question ?? "").trim()) g.clarifying_question = "ما موعدا البدء والانتهاء المحددان لهذا الهدف في جدول الخطة؟";
+      }
       // الاستيضاح سؤال واحد؛ بلا سؤال لا يُقبل استيضاحاً
       if (t === "استيضاح" && !(g.clarifying_question ?? "").trim()) t = "مخالفة قاعدة";
       g.finding_type = t;
@@ -230,7 +235,7 @@ export function goalReviewCounts(report: IepAuditReport) {
   const ruleViolations = by("مخالفة قاعدة");
   const docViolations = by("مخالفة مبنية على مستند");
   const clarifications = by("استيضاح");
-  const notes = by("ملاحظة تقديرية");
+  const notes = tiered ? g.filter((x) => x.finding_type === "ملاحظة تقديرية" || (x.reviewer_note ?? "").trim()).length : 0;
   const statement = !g.length
     ? "لم تُستخرج أهداف قابلة للمراجعة من الوثيقة — تعذر الحكم على الصياغة."
     : tiered
