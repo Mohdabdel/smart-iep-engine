@@ -144,6 +144,7 @@ export const REVIEW_TYPES = [
   { id: "quality", label: "معايير الجودة فقط" },
   { id: "supervisory", label: "المراجعة الإشرافية النوعية فقط" },
   { id: "supervisory_tiered", label: "المراجعة الإشرافية النوعية — تجريبية: مخالفات القواعد والاستيضاحات" },
+  { id: "supervisory_evidence", label: "المراجعة الإشرافية النوعية — تجريبية: مع السند المعرفي" },
   { id: "goals", label: "مراجعة الأهداف فقط" },
   { id: "plaafp", label: "مراجعة مستوى الأداء فقط" },
   { id: "post_correction", label: "مراجعة بعد التصحيح" },
@@ -182,11 +183,15 @@ export function defaultReviewConfig(): ReviewConfig {
 
 /** الأنواع الإشرافية: النوعية الحالية ونسختها التجريبية بتصنيف التعديل — المنطق نفسه */
 export function isSupervisoryReview(t: string | undefined): boolean {
-  return t === "supervisory" || t === "supervisory_tiered";
+  return t === "supervisory" || isTieredReview(t);
 }
 /** النسخة التجريبية: تضيف لكل هدف يحتاج تعديلاً درجة التعديل (جوهري / صياغي) دون تغيير الحكم نفسه */
 export function isTieredReview(t: string | undefined): boolean {
-  return t === "supervisory_tiered";
+  return t === "supervisory_tiered" || isEvidenceReview(t);
+}
+/** نسخة السند المعرفي: منطق النسخة التجريبية نفسه، ويضاف للتقرير قسم مراجع القواعد فقط */
+export function isEvidenceReview(t: string | undefined): boolean {
+  return t === "supervisory_evidence";
 }
 
 /** المحاور التي يغطيها كل نوع مراجعة — يحدد ما يُطلب من المحرك فعلاً */

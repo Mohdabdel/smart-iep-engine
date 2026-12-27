@@ -11,7 +11,9 @@ import {
   REVIEW_TYPES,
   SOURCE_STATE_LABELS,
   activeCriteria,
+  isEvidenceReview,
   isSupervisoryReview,
+  isTieredReview,
   pillarsForReviewType,
   type ReviewConfig,
 } from "./criteria-registry";
@@ -154,7 +156,8 @@ plaafp_review / smart_review: تعليق نوعي موجز على مستوى ا�
 export type SupportingDoc = { source: string; name: string; text: string };
 
 export function buildUserPrompt(config: ReviewConfig, docs: SupportingDoc[], keys: ModelKey[] = keysForReviewType(config.review_type), context: PartContext = {}) {
-  const reviewType = REVIEW_TYPES.find((t) => t.id === config.review_type)?.label ?? "مراجعة كاملة";
+  // نسخة السند تُراجَع بموجه النسخة التجريبية حرفياً؛ السند يضاف في التقرير فقط ولا يصل إلى النموذج
+  const reviewType = REVIEW_TYPES.find((t) => t.id === (isEvidenceReview(config.review_type) ? "supervisory_tiered" : config.review_type))?.label ?? "مراجعة كاملة";
   const pillars = new Set(pillarsForReviewType(config.review_type));
   const active = activeCriteria(config);
   const excluded = CRITERIA_REGISTRY.filter((p) => pillars.has(p.id))
@@ -174,7 +177,7 @@ export function buildUserPrompt(config: ReviewConfig, docs: SupportingDoc[], key
   const appliesConcepts = TRANSITION_CONCEPTS.filter((c) => appl[c] === "applies");
   const transitionNote = `\nانطباق مفاهيم الانتقال: ${naConcepts.length ? `لا ينطبق: ${naConcepts.join("، ")}` : "لم يحدد المراجع مفاهيم غير منطبقة"}${appliesConcepts.length ? ` — ينطبق: ${appliesConcepts.join("، ")}` : ""}`;
   const tieredNote =
-    config.review_type === "supervisory_tiered"
+    isTieredReview(config.review_type)
       ? `
 هذه نسخة تجريبية من المراجعة الإشرافية النوعية. افحص كل هدف بالترتيب الآتي، وسجّل لكل هدف finding_type (الأشد عند التعدد) وrule_codes (رموز القواعد) وclarifying_question:
 1) اكتمال الأركان — غياب أي ركن «مخالفة قاعدة»: السلوك المستهدف P2-2، ظرف الأداء P2-3، المعيار P2-4، الإطار الزمني P2-5 (يُعد موجوداً إن ورد في نص الهدف أو في أعمدة البدء والانتهاء؛ وإذا كان في الخطة جدول أهداف بأعمدة مواعيد فالإطار الزمني متحقق لكل أهدافه، ولا يُحكم بغيابه بسبب تفكك النص المستخرج أو تباعد الشهور عن نص الهدف).

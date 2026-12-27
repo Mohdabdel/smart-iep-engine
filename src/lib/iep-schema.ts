@@ -1,7 +1,7 @@
 import { JOURNEY_CATEGORIES } from "./goal-journey";
 import { z } from "zod/v4";
 
-import type { ReviewConfig, ReviewType } from "./criteria-registry";
+import { isTieredReview, type ReviewConfig, type ReviewType } from "./criteria-registry";
 
 /** المجالات الستة المعتمدة في الخطة التربوية الفردية */
 export const IEP_DOMAINS = [
@@ -289,6 +289,7 @@ export function keysForReviewType(t: ReviewType): ModelKey[] {
       return [...ALWAYS, "criteria_results", "plaafp_review", "smart_review", "goal_review", "plaafp_assessment"];
     case "supervisory":
     case "supervisory_tiered":
+    case "supervisory_evidence":
       return [...ALWAYS, ...SUPERVISORY];
     case "goals":
       return [...ALWAYS, "criteria_results", "smart_review", "needs_coverage", "revisions", "goal_review", "top_priorities"];
@@ -351,7 +352,7 @@ export function buildScopedJsonSchema(t: ReviewType, only?: ModelKey[]): import(
   const shape = Object.fromEntries(Object.entries(modelOutputZ.shape).filter(([k]) => keys.has(k as ModelKey)));
   const schema = strictify(z.toJSONSchema(z.object(shape), { target: "draft-7" })) as import("json-schema").JSONSchema7;
   // حقل درجة التعديل لا يُطلب إلا في النسخة التجريبية؛ بقية الأنواع تبقى بمخططها الحالي دون تغيير
-  if (t !== "supervisory_tiered") {
+  if (!isTieredReview(t)) {
     const item = (schema.properties?.["goal_review"] as { properties?: Record<string, { items?: { properties?: Record<string, unknown>; required?: string[] } }> } | undefined)?.properties?.["goals"]?.items;
     if (item?.properties) {
       const extra = ["finding_type", "rule_codes", "clarifying_question", "reviewer_note"];

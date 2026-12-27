@@ -5,6 +5,7 @@ import {
   REVIEW_TYPES,
   SOURCE_STATE_LABELS,
   criterionById,
+  isEvidenceReview,
   isSupervisoryReview,
   pillarsForReviewType,
   sourceState,
@@ -15,6 +16,7 @@ import { checkReportConsistency } from "./consistency-check";
 import { computeTtapPatterns, ttapTotals } from "./ttap-profile";
 import { assessmentAdequacy } from "./assessment-adequacy";
 import { JOURNEY_PHRASES, himamReading, isIsolatedMastery } from "./goal-journey";
+import { CRITERIA_EVIDENCE, evidenceCitation } from "./criteria-evidence";
 import { POTENTIAL_CONTEXT_STATUS } from "./functional-context-registry";
 
 export const REPORT_SECTION_OPTIONS = [
@@ -46,6 +48,7 @@ export const REPORT_SECTION_OPTIONS = [
   { id: "transition_improvements", label: "فرص تحسين التغطية الانتقالية" },
   { id: "vertical", label: "المواءمة الرأسية (خطة سابقة)" },
   { id: "goal_review", label: "نتيجة مراجعة صياغة الأهداف" },
+  { id: "evidence_basis", label: "السند المعرفي للقواعد" },
   { id: "before_after", label: "Before & After" },
   { id: "recommendations", label: "التوصيات الإشرافية" },
   { id: "manual_notes", label: "ملاحظات المشرف اليدوية" },
@@ -71,7 +74,13 @@ const SUPERVISORY_COMPACT_SECTION_OPTIONS: readonly { id: ReportSectionId; label
 const TIER_ORDER = ["مخالفة قاعدة", "مخالفة مبنية على مستند", "استيضاح", "ملاحظة تقديرية"];
 
 export function reportSectionOptionsFor(reviewType?: string) {
-  return isSupervisoryReview(reviewType) ? SUPERVISORY_COMPACT_SECTION_OPTIONS : REPORT_SECTION_OPTIONS;
+  if (isEvidenceReview(reviewType)) {
+    return SUPERVISORY_COMPACT_SECTION_OPTIONS.flatMap((o) =>
+      o.id === "goal_review" ? [o, { id: "evidence_basis" as const, label: "السند المعرفي للقواعد" }] : [o],
+    );
+  }
+  // قسم السند خاص بنسخته التجريبية ولا يظهر خياراً في بقية الأنواع
+  return isSupervisoryReview(reviewType) ? SUPERVISORY_COMPACT_SECTION_OPTIONS : REPORT_SECTION_OPTIONS.filter((o) => o.id !== "evidence_basis");
 }
 
 export type ReportBlock = {
@@ -89,7 +98,7 @@ export const REPORT_CHAPTERS: { title: string; ids: ReportSectionId[] }[] = [
   { title: "الخلاصة والقرار", ids: ["decision_brief", "executive", "decision", "gates", "consistency"] },
   { title: "الأساس: مستوى الأداء الحالي", ids: ["initial_vision", "plaafp", "plaafp_assessment", "assessment_adequacy", "assessment_profile", "goal_journey"] },
   { title: "من الاحتياج إلى الهدف", ids: ["mapping"] },
-  { title: "الأهداف", ids: ["smart", "goal_review", "before_after"] },
+  { title: "الأهداف", ids: ["smart", "goal_review", "evidence_basis", "before_after"] },
   { title: "الخطة ككل", ids: ["whole_plan", "vertical", "routines", "invested_contexts", "potential_contexts", "personal_social"] },
   { title: "الانتقال", ids: ["transition_min", "transition_goals", "transition_matrix", "transition_improvements"] },
   { title: "التحقق والإجراءات", ids: ["standards", "recommendations", "manual_notes"] },
@@ -111,6 +120,55 @@ function tieredFindingLines(report: IepAuditReport): string[] {
     ...ns.map((g) => `• ${g.goal_number}: ${(g.reviewer_note ?? "").trim() || g.issue}`),
   ];
 }
+/**
+ * السند المعرفي: لكل قاعدة أشارت إليها نتائج الأهداف خلاصةُ المرجع ومصدره وصفحته.
+ * حتمي من الكود بعد التوليد، ولا يغيّر حكماً ولا قراراً.
+ */
+export function evidenceRows(report: IepAuditReport) {
+  const byCode = new Map<string, string[]>();
+  for (const g of report.goal_review.goals) {
+    if (!g.finding_type || g.finding_type === "مطابق") continue;
+    for (const code of new Set(g.rule_codes ?? [])) {
+      if (!CRITERIA_EVIDENCE[code]) continue;
+      byCode.set(code, [...(byCode.get(code) ?? []), g.goal_number.trim() || "—"]);
+    }
+  }
+  const order = CRITERIA_REGISTRY.flatMap((p) => p.criteria.map((c) => c.id));
+  return [...byCode.entries()]
+    .sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
+    .map(([code, goals]) => {
+      const e = CRITERIA_EVIDENCE[code]!;
+      return { code, label: criterionById(code)?.label ?? "", goals, strength: e.strength, support: e.support, note: e.note, citation: evidenceCitation(e) };
+    });
+}
+
+function evidenceBlock(report: IepAuditReport): ReportBlock {
+  const rows = evidenceRows(report);
+  const has = (s: "formal_assessment" | "informal_assessment") => sourceState(report.review_config, s) !== "unavailable";
+  const baseline = CRITERIA_EVIDENCE["P1-5"]!;
+  return {
+    id: "evidence_basis",
+    title: "السند المعرفي للقواعد",
+    lines: [
+      rows.length ? "مراجع مهنية للقواعد التي أشارت إليها نتائج الأهداف. للاسترشاد فقط: لا تغيّر الحكم، وليست نصاً نظامياً محلياً." : "لم تُشر نتائج الأهداف إلى قاعدة لها مرجع في هذه المراجعة.",
+      has("formal_assessment") || has("informal_assessment")
+        ? ""
+        : `توصية لتحسين الخطة، وليست مخالفة: ${baseline.support} (${evidenceCitation(baseline)}).`,
+    ],
+    table: rows.length
+      ? {
+          head: ["القاعدة", "الأهداف", "ما يقوله المرجع", "المرجع"],
+          rows: rows.map((r) => [
+            `${r.code} ${r.label}`,
+            r.goals.join("، "),
+            [r.support, r.strength === "direct" ? "" : r.note].filter(Boolean).join(" — "),
+            v(r.citation),
+          ]),
+        }
+      : undefined,
+  };
+}
+
 const gc_statement = (report: IepAuditReport) => goalReviewCounts(report).statement;
 
 function buildSupervisoryCompactBlocks(report: IepAuditReport, sections: ReportSections): ReportBlock[] {
@@ -199,6 +257,9 @@ function buildSupervisoryCompactBlocks(report: IepAuditReport, sections: ReportS
         }
       : undefined,
   });
+
+  // 4ب. السند المعرفي — في نسخته التجريبية فقط
+  if (isEvidenceReview(report.review_config.review_type)) push(evidenceBlock(report));
 
   // 5. الانتقال والمواقف الوظيفية
   const covered = report.transition_coverage.filter((x) => x.status === "مغطى");
@@ -639,6 +700,7 @@ const JSON_KEYS: Record<ReportSectionId, (keyof IepAuditReport)[]> = {
   transition_improvements: ["transition_coverage"],
   vertical: ["vertical_alignment"],
   goal_review: ["goal_review"],
+  evidence_basis: [],
   before_after: ["revisions"],
   recommendations: ["recommendations"],
   manual_notes: ["manual_notes"],
@@ -648,6 +710,7 @@ export function selectJson(report: IepAuditReport, sections: ReportSections) {
   const out: Record<string, unknown> = { schema_version: report.schema_version };
   for (const { id } of REPORT_SECTION_OPTIONS) {
     if (!sections[id]) continue;
+    if (id === "evidence_basis" && isEvidenceReview(report.review_config.review_type)) out["evidence_basis"] = evidenceRows(report);
     for (const k of JSON_KEYS[id]) out[k] = report[k];
   }
   const fcs = report.functional_contexts;

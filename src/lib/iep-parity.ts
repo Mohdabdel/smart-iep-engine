@@ -1,4 +1,4 @@
-import { activeCriteria, criterionById, type ReviewConfig } from "./criteria-registry";
+import { activeCriteria, criterionById, isTieredReview, type ReviewConfig } from "./criteria-registry";
 import { IMPLIED_WORDS, TRANSITION_CONCEPTS, type IepAuditReport } from "./iep-schema";
 import { POTENTIAL_CONTEXT_STATUS, contextById } from "./functional-context-registry";
 
@@ -120,7 +120,7 @@ export function applyReviewerParity(report: IepAuditReport, config: ReviewConfig
   }
   // 6ب-2) النسخة التجريبية: نوع النتيجة حتمي في الكود بعد التوليد
   let tieredRevisions = revisions;
-  if (config.review_type === "supervisory_tiered") {
+  if (isTieredReview(config.review_type)) {
     const has = (s: "previous_plan" | "formal_assessment" | "informal_assessment") => config.sources[s] === "attached" || config.sources[s] === "external_verified";
     const needsPrev = ["P2-14", "P1-12", "P1-13"];
     const needsAssess = ["P1-9", "P1-10", "P2-13"];
@@ -230,7 +230,7 @@ export function goalReviewCounts(report: IepAuditReport) {
   const needs = g.filter((x) => x.verdict === "يحتاج تعديل").length;
   const sound = g.filter((x) => x.verdict === "سليم").length;
   const unclear = g.filter((x) => x.verdict === "تعذر الحكم").length;
-  const tiered = report.review_config.review_type === "supervisory_tiered";
+  const tiered = isTieredReview(report.review_config.review_type);
   const by = (t: string) => (tiered ? g.filter((x) => x.finding_type === t).length : 0);
   const ruleViolations = by("مخالفة قاعدة");
   const docViolations = by("مخالفة مبنية على مستند");
